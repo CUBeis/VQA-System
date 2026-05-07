@@ -251,7 +251,8 @@ python training/train.py --no-attention
 
 ```bash
 # Clone/navigate to project
-cd d:/cnn
+git clone https://github.com/CUBeis/VQA-System.git
+cd VQA-System
 
 # Create virtual environment
 python -m venv venv
@@ -265,11 +266,11 @@ pip install -r requirements.txt
 
 1. Download MS-COCO val2017:
    - Images: http://images.cocodataset.org/zips/val2017.zip
-   - Extract to: `d:/cnn/data/raw/val2017/`
+   - Extract to: `VQA-System/data/raw/val2017/`
 
 2. Download VQA v2:
    - https://visualqa.org/download.html
-   - Extract to: `d:/cnn/data/raw/vqa/`
+   - Extract to: `VQA-System/data/raw/vqa/`
 
 ### Training
 
@@ -291,11 +292,11 @@ python training/evaluate.py --checkpoint checkpoints/best_model.pth
 
 ```bash
 # Start API server
-cd d:/cnn
+cd VQA-System
 uvicorn api.main:app --reload --port 8000
 
 # Open frontend
-# Navigate to: d:/cnn/frontend/index.html in browser
+# Navigate to: VQA-System/frontend/index.html in browser
 ```
 
 ---
@@ -367,11 +368,11 @@ python training/train.py --no-attention
 
 | Member | Responsibilities |
 |--------|-----------------|
-| **Member 1** | CNN Backbone, SE/Spatial Attention |
-| **Member 2** | Transformer Text Encoder |
-| **Member 3** | Cross-Attention, Fusion Module |
-| **Member 4** | Training Pipeline, Metrics |
-| **Member 5** | API Backend, Frontend GUI |
+| **Zeyad Mohamed** | CNN Backbone, SE/Spatial Attention |
+| **youssef mahmoud** | Transformer Text Encoder |
+| **Maryam Aboelhasan** | Cross-Attention, Fusion Module |
+| **Mokhtar Mohamed** | Training Pipeline, Metrics |
+| **Youssef Fahmy** | API Backend, Frontend GUI |
 
 ---
 
@@ -391,4 +392,4 @@ This project is for educational purposes as part of an Advanced CNN course.
 
 ---
 
-*Last updated: December 2024*
+*Last updated: December 2025*
