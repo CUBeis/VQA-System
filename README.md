@@ -3,6 +3,8 @@
 > **Advanced CNN Project** - Deep Learning Course  
 > A complete VQA system using custom CNN backbone, Transformer text encoder, and cross-attention fusion.
 
+![Project Demo](project%20demo%20photo.jfif)
+
 ---
 
 ## Table of Contents
