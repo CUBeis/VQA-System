@@ -37,10 +37,11 @@ QUESTIONS_FILE = "<auto>"
 ANNOTATIONS_FILE = "<auto>"
 # ==========================================================================
 
-# Training scale (tune to fit the free-GPU session budget).
-TOTAL_SAMPLES = 30000
-NUM_EPOCHS = 12
-BATCH_SIZE = 32
+# Training scale (tune to fit the free-GPU session budget; env-overridable so a
+# smoke run and the full run can share one code dataset).
+TOTAL_SAMPLES = int(os.environ.get("VQA_TOTAL_SAMPLES", "30000"))
+NUM_EPOCHS = int(os.environ.get("VQA_NUM_EPOCHS", "12"))
+BATCH_SIZE = int(os.environ.get("VQA_BATCH_SIZE", "32"))
 
 # Make the repo importable (adjust if you placed the code elsewhere).
 REPO_ROOT = Path(__file__).resolve().parent.parent if "__file__" in globals() else Path.cwd()
