@@ -67,12 +67,14 @@ locally with no edits.
 
 ```
 models/       Custom CNN, Transformer, cross-attention, full VQA model
-data/          Vocab building, preprocessing, VQA v2 dataset
+data/          Vocab building, preprocessing, VQA v2 dataset (+ integrity guard)
 training/      Training loop + evaluation
 api/           FastAPI backend (baseline inference + conversational VLM)
 frontend/      Web UI
 utils/         Config, tokenizer, metrics
-docs/          Design specs, plans, and the debugging story
+notebooks/     Kaggle training/benchmark script + setup guide
+tests/         Unit tests (config, data integrity, learnability)
+docs/          Engineering notes & the debugging story
 ```
 
 ## Roadmap
