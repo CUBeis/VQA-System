@@ -28,3 +28,6 @@ env/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Internal design/planning docs (kept local, not part of the public portfolio)
+docs/superpowers/
