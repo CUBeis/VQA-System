@@ -6,10 +6,10 @@ The original course model reported **~0.08% training accuracy and 0% top-1 on
 claimed 53–80%. A checkpoint existed, but it had effectively learned nothing.
 
 ## Isolating the fault
-`reproduce_issue.py` overfits a tiny synthetic batch. If the model can memorize
-4 examples, gradient flow and the architecture are fine and the fault is in the
-data pipeline. (Expected outcome: it overfits — the architecture was never the
-problem.)
+An overfit test (`tests/test_overfit.py`) memorizes a tiny synthetic batch. If
+the model can fit 4 examples, gradient flow and the architecture are fine and the
+fault is in the data pipeline. (Outcome: it reaches 100% on the batch — the
+architecture was never the problem.)
 
 ## Root cause
 The data loader paired **VQA v2 questions indexed to COCO 2014 image IDs**
@@ -17,7 +17,8 @@ The data loader paired **VQA v2 questions indexed to COCO 2014 image IDs**
 split (`coco_val2017/images`). Those image-ID sets barely overlap, so
 `Dataset.__len__` collapsed to near-zero resolvable pairs — the model trained on
 almost no real samples and converged to the class prior (i.e. noise).
-`check_data.py` in the repo is the intersection probe that surfaced this.
+A quick intersection probe of the two image-ID sets confirmed the near-zero
+overlap that surfaced this.
 
 ## Fix
 Use an aligned VQA v2 source (matching question split ↔ image split) and add a
