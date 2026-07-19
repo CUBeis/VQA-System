@@ -18,6 +18,9 @@ venv/
 env/
 .venv/
 
+# Local secrets
+.env
+
 # IDE settings
 .vscode/
 .idea/

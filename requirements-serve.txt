@@ -1,0 +1,8 @@
+# Serving deps — what the Hugging Face Space / API needs at runtime.
+fastapi>=0.100.0
+uvicorn[standard]>=0.22.0
+python-multipart>=0.0.6
+Pillow>=9.5.0
+openai>=1.30.0
+pydantic>=2.0.0
+python-dotenv>=1.0.0
