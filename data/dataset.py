@@ -38,6 +38,15 @@ from utils.tokenizer import Tokenizer, create_tokenizer_from_questions
 from utils.config import PATHS, MODEL, TRAINING
 
 
+class DataIntegrityError(RuntimeError):
+    """Raised when the dataset resolves too few image<->question pairs.
+
+    The most common cause is an image/question split mismatch (e.g. VQA v2
+    val2014 questions paired with COCO val2017 images), which would otherwise
+    silently yield a near-empty dataset and train the model on nothing.
+    """
+
+
 class VQADataset(Dataset):
     """
     PyTorch Dataset for VQA task.
@@ -68,7 +77,8 @@ class VQADataset(Dataset):
         transform=None,
         max_samples: Optional[int] = None,
         is_training: bool = True,
-        load_answers: bool = True
+        load_answers: bool = True,
+        min_valid_samples: int = 1
     ):
         """
         Initialize VQA Dataset.
@@ -87,6 +97,10 @@ class VQADataset(Dataset):
         self.images_dir = Path(images_dir)
         self.is_training = is_training
         self.load_answers = load_answers
+        self.min_valid_samples = min_valid_samples
+        # Integrity counters (populated by _build_samples)
+        self.num_questions_total = 0
+        self.num_images_resolved = 0
         
         # Set transforms
         if transform is None:
@@ -135,7 +149,19 @@ class VQADataset(Dataset):
         
         # Build samples list
         self.samples = self._build_samples(max_samples)
-        print(f"[VQADataset] Created {len(self.samples)} valid samples")
+        print(f"[VQADataset] Created {len(self.samples)} valid samples "
+              f"(images resolved: {self.num_images_resolved}/{self.num_questions_total})")
+
+        # Integrity guard: fail loudly instead of silently training on nothing.
+        if self.load_answers and len(self.samples) < self.min_valid_samples:
+            raise DataIntegrityError(
+                f"Resolved only {len(self.samples)} valid image/question pairs "
+                f"(images found: {self.num_images_resolved} of "
+                f"{self.num_questions_total} questions). This usually means the "
+                f"image split does not match the question split (e.g. VQA v2 "
+                f"val2014 questions with COCO val2017 images). Check "
+                f"images_dir='{self.images_dir}' and the question/annotation files."
+            )
         
         # Build or assign tokenizer
         if tokenizer is not None:
@@ -148,33 +174,56 @@ class VQADataset(Dataset):
                 vocab_size=MODEL.question_vocab_size
             )
     
+    def _resolve_image_path(self, image_id: int) -> Optional[Path]:
+        """
+        Resolve a COCO image path across the common filename conventions.
+
+        COCO 2017 uses bare `000000XXXXXX.jpg`; COCO 2014 (what VQA v2
+        question image-IDs actually index) uses a split prefix such as
+        `COCO_val2014_000000XXXXXX.jpg`. We try each and return the first
+        that exists, so the loader is robust to which split was attached.
+        """
+        stem = f"{image_id:012d}"
+        candidates = [
+            f"{stem}.jpg",
+            f"COCO_val2014_{stem}.jpg",
+            f"COCO_train2014_{stem}.jpg",
+            f"COCO_test2015_{stem}.jpg",
+        ]
+        for name in candidates:
+            path = self.images_dir / name
+            if path.exists():
+                return path
+        return None
+
     def _build_samples(self, max_samples: Optional[int]) -> List[Dict]:
         """
         Build list of valid samples.
-        
+
         Filters to samples where:
-        1. Image file exists
+        1. Image file exists (any supported COCO filename convention)
         2. Answer is in vocabulary (if using answers)
-        
+
         Args:
             max_samples: Maximum number of samples to include
-            
+
         Returns:
             List of sample dictionaries
         """
         samples = []
-        
+        self.num_questions_total = len(self.questions)
+        self.num_images_resolved = 0
+
         for qid, question_info in self.questions.items():
-            # Get image path
+            # Get image path (robust to COCO 2014/2017 naming)
             image_id = question_info['image_id']
-            # COCO image filename format: 000000XXXXXX.jpg (12 digits)
-            image_filename = f"{image_id:012d}.jpg"
-            image_path = self.images_dir / image_filename
-            
-            # Skip if image doesn't exist
-            if not image_path.exists():
+            image_path = self._resolve_image_path(image_id)
+
+            # Skip if image doesn't exist under any known convention
+            if image_path is None:
                 continue
-            
+            self.num_images_resolved += 1
+
             # Get answer if loading answers
             answer = None
             answer_idx = -1
