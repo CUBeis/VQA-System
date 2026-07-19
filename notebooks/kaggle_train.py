@@ -28,12 +28,13 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 os.environ.setdefault("VQA_PROJECT_ROOT", "/kaggle/working")
 
-# ===== EDIT-ME: point these at the attached Kaggle dataset =================
-# Tip: run  `print(os.listdir("/kaggle/input"))`  in a cell to discover the
-# exact folder names, then drill down to the images dir and the JSON files.
-IMAGES_DIR = "/kaggle/input/<your-vqa-dataset>/images"
-QUESTIONS_FILE = "/kaggle/input/<your-vqa-dataset>/v2_OpenEnded_mscoco_val2014_questions.json"
-ANNOTATIONS_FILE = "/kaggle/input/<your-vqa-dataset>/v2_mscoco_val2014_annotations.json"
+# ===== Dataset paths ======================================================
+# Leave these as-is to AUTO-DISCOVER the VQA v2 val2014 files anywhere under
+# /kaggle/input, or hard-set them to skip discovery.
+# Tip: run  `print(os.listdir("/kaggle/input"))`  to see attached datasets.
+IMAGES_DIR = "<auto>"
+QUESTIONS_FILE = "<auto>"
+ANNOTATIONS_FILE = "<auto>"
 # ==========================================================================
 
 # Training scale (tune to fit the free-GPU session budget).
@@ -60,8 +61,55 @@ print(f"Device: {device}  (enable the Kaggle GPU accelerator if this says 'cpu')
 # ---------------------------------------------------------------------------
 # 1. Pre-flight self-check — verify images resolve BEFORE training.
 # ---------------------------------------------------------------------------
+def _looks_unset(p: str) -> bool:
+    return ("<" in p) or (not os.path.exists(p))
+
+
+def autodiscover_vqa_paths():
+    """Best-effort discovery of VQA v2 val2014 files anywhere under /kaggle/input."""
+    import glob
+    root = "/kaggle/input"
+
+    def first(patterns):
+        for pat in patterns:
+            hits = sorted(glob.glob(os.path.join(root, pat), recursive=True))
+            if hits:
+                return hits[0]
+        return None
+
+    questions = first([
+        "**/*OpenEnded*val2014*[Qq]uestions*.json",
+        "**/*val2014*[Qq]uestions*.json",
+    ])
+    annotations = first([
+        "**/*mscoco_val2014_annotations*.json",
+        "**/*val2014*[Aa]nnotations*.json",
+    ])
+    images_dir = None
+    for pat in ["**/COCO_val2014_*.jpg", "**/000000*.jpg"]:
+        hits = glob.glob(os.path.join(root, pat), recursive=True)
+        if hits:
+            images_dir = os.path.dirname(hits[0])
+            break
+    return images_dir, questions, annotations
+
+
 def preflight():
+    global IMAGES_DIR, QUESTIONS_FILE, ANNOTATIONS_FILE
     print("\n[preflight] Checking data alignment ...")
+
+    if _looks_unset(IMAGES_DIR) or _looks_unset(QUESTIONS_FILE) or _looks_unset(ANNOTATIONS_FILE):
+        d_img, d_q, d_a = autodiscover_vqa_paths()
+        if _looks_unset(IMAGES_DIR) and d_img:
+            IMAGES_DIR = d_img
+        if _looks_unset(QUESTIONS_FILE) and d_q:
+            QUESTIONS_FILE = d_q
+        if _looks_unset(ANNOTATIONS_FILE) and d_a:
+            ANNOTATIONS_FILE = d_a
+        print(f"[autodiscover] images      = {IMAGES_DIR}")
+        print(f"[autodiscover] questions   = {QUESTIONS_FILE}")
+        print(f"[autodiscover] annotations = {ANNOTATIONS_FILE}")
+
     if not os.path.isdir(IMAGES_DIR):
         raise SystemExit(
             f"[preflight] IMAGES_DIR does not exist: {IMAGES_DIR}\n"
