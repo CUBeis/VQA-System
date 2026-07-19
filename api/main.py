@@ -22,11 +22,12 @@ Then access:
 
 import os
 import sys
+import uuid
 from pathlib import Path
 from typing import Optional, List
 from io import BytesIO
 
-from fastapi import FastAPI, File, UploadFile, Form, HTTPException
+from fastapi import FastAPI, File, UploadFile, Form, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -37,6 +38,9 @@ PROJECT_ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from api.inference import VQAInference, get_inference_engine
+from api.chat_service import ChatService
+from api.vlm_client import VLMError, VLMNotConfigured
+from utils.config import VLM
 
 
 # =============================================================================
@@ -99,6 +103,19 @@ def get_engine() -> VQAInference:
         inference_engine = VQAInference()
         inference_engine.load()
     return inference_engine
+
+
+# Global chat service (conversational VLM). Lazily created; the VLM client only
+# connects when a chat request actually arrives, so the app boots without a key.
+chat_service: Optional[ChatService] = None
+
+
+def get_chat_service() -> ChatService:
+    """FastAPI dependency: process-wide conversational chat service."""
+    global chat_service
+    if chat_service is None:
+        chat_service = ChatService()
+    return chat_service
 
 
 # =============================================================================
@@ -265,6 +282,46 @@ async def predict_batch(
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/chat", tags=["Chat"])
+async def chat(
+    question: str = Form(..., description="Question about the image"),
+    image: Optional[UploadFile] = File(None, description="Image (send on the first turn)"),
+    session_id: Optional[str] = Form(None, description="Existing session id for follow-ups"),
+    svc: ChatService = Depends(get_chat_service),
+):
+    """
+    Conversational, image-grounded VQA over the VLM.
+
+    - **First turn:** send an image + question -> returns a `session_id` and answer.
+    - **Follow-ups:** send `session_id` + question (no image) to continue with memory.
+    """
+    if not question or not question.strip():
+        raise HTTPException(status_code=400, detail="Question must not be empty")
+
+    if image is not None:
+        if image.content_type and not image.content_type.startswith("image/"):
+            raise HTTPException(status_code=400, detail="File must be an image")
+        image_bytes = await image.read()
+        sid = session_id or uuid.uuid4().hex
+        svc.start_session(sid, image_bytes, mime=image.content_type or "image/jpeg")
+    else:
+        sid = session_id
+        if not sid or sid not in svc.sessions:
+            raise HTTPException(
+                status_code=400,
+                detail="No active session. Upload an image to start a conversation.",
+            )
+
+    try:
+        result = svc.ask(sid, question.strip())
+    except VLMNotConfigured as e:
+        raise HTTPException(status_code=503, detail=f"Chat unavailable: {e}")
+    except VLMError as e:
+        raise HTTPException(status_code=502, detail=f"VLM error: {e}")
+
+    return {"session_id": sid, **result}
 
 
 @app.on_event("startup")
