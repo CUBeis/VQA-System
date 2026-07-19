@@ -65,3 +65,31 @@ def test_env_bool_parsing(monkeypatch):
     monkeypatch.setenv("FLAG", "0");     assert cfg._env_bool("FLAG") is False
     monkeypatch.delenv("FLAG", raising=False)
     assert cfg._env_bool("FLAG", default=True) is True
+
+
+def test_vlm_defaults(monkeypatch):
+    for k in ["VLM_PROVIDER", "VLM_BASE_URL", "VLM_MODEL_ID",
+              "VLM_FALLBACK_MODEL_ID", "NVIDIA_API_KEY", "VLM_API_KEY",
+              "ENABLE_CLASSIC_MODE"]:
+        monkeypatch.delenv(k, raising=False)
+    cfg = _fresh_config(monkeypatch)
+    vlm = cfg.VLMConfig()
+    assert vlm.provider == "nvidia_nim"
+    assert vlm.base_url == "https://integrate.api.nvidia.com/v1"
+    assert vlm.model_id == "meta/llama-3.2-90b-vision-instruct"
+    assert vlm.fallback_model_id == "meta/llama-3.2-11b-vision-instruct"
+    assert vlm.enable_classic_mode is False
+    assert vlm.api_key is None
+    assert vlm.is_configured is False
+
+
+def test_vlm_env_override(monkeypatch):
+    cfg = _fresh_config(monkeypatch)
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-test")
+    monkeypatch.setenv("VLM_MODEL_ID", "meta/llama-3.2-11b-vision-instruct")
+    monkeypatch.setenv("ENABLE_CLASSIC_MODE", "true")
+    vlm = cfg.VLMConfig()
+    assert vlm.api_key == "nvapi-test"
+    assert vlm.model_id == "meta/llama-3.2-11b-vision-instruct"
+    assert vlm.enable_classic_mode is True
+    assert vlm.is_configured is True

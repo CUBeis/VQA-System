@@ -262,6 +262,37 @@ class InferenceConfig:
     api_port: int = 8000
 
 
+@dataclass
+class VLMConfig:
+    """
+    Vision-Language Model provider configuration.
+
+    Provider-agnostic: any OpenAI-compatible endpoint works. Defaults target
+    NVIDIA NIM's free hosted API. Everything is env-overridable so the model can
+    be swapped without code changes (e.g. drop to the 11B model under rate limits).
+    """
+    provider: str = field(default_factory=lambda: _env("VLM_PROVIDER", "nvidia_nim"))
+    base_url: str = field(default_factory=lambda: _env(
+        "VLM_BASE_URL", "https://integrate.api.nvidia.com/v1"))
+    model_id: str = field(default_factory=lambda: _env(
+        "VLM_MODEL_ID", "meta/llama-3.2-90b-vision-instruct"))
+    fallback_model_id: str = field(default_factory=lambda: _env(
+        "VLM_FALLBACK_MODEL_ID", "meta/llama-3.2-11b-vision-instruct"))
+    api_key: Optional[str] = field(default_factory=lambda: (
+        _env("NVIDIA_API_KEY") or _env("VLM_API_KEY")))
+    enable_classic_mode: bool = field(default_factory=lambda: _env_bool(
+        "ENABLE_CLASSIC_MODE", False))
+    request_timeout: float = field(default_factory=lambda: float(
+        _env("VLM_REQUEST_TIMEOUT", "60")))
+    max_retries: int = field(default_factory=lambda: int(
+        _env("VLM_MAX_RETRIES", "3")))
+
+    @property
+    def is_configured(self) -> bool:
+        """True when an API key is present (chat can be served)."""
+        return bool(self.api_key)
+
+
 # =============================================================================
 # Global Configuration Instance
 # =============================================================================
@@ -271,6 +302,7 @@ PATHS = PathConfig()
 MODEL = ModelConfig()
 TRAINING = TrainingConfig()
 INFERENCE = InferenceConfig()
+VLM = VLMConfig()
 
 
 def get_device() -> str:
@@ -311,6 +343,12 @@ def print_config():
     print(f"  Learning Rate: {TRAINING.learning_rate}")
     print(f"  Epochs: {TRAINING.num_epochs}")
     print(f"  Device: {get_device()}")
+    print(f"\n[VLM]")
+    print(f"  Provider: {VLM.provider}")
+    print(f"  Base URL: {VLM.base_url}")
+    print(f"  Model: {VLM.model_id}")
+    print(f"  API key set: {VLM.is_configured}")
+    print(f"  Classic mode: {VLM.enable_classic_mode}")
     print("=" * 60)
 
 
