@@ -1,377 +1,206 @@
-/**
- * VQA System - Frontend JavaScript
- * Handles image upload, API communication, and result display
- */
+/* =========================================================================
+   VQA chat — talks to the FastAPI /chat endpoint.
 
-// ============================================
-// Configuration
-// ============================================
-const CONFIG = {
-    apiBaseUrl: 'http://localhost:8000',
-    maxFileSize: 10 * 1024 * 1024, // 10MB
-    supportedFormats: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'],
-    topK: 5
+   First turn:  POST /chat  (multipart: image + question)  -> { session_id, answer, model }
+   Follow-ups:  POST /chat  (multipart: session_id + question)
+   ========================================================================= */
+
+// Same-origin when served by the API (e.g. Hugging Face Space); localhost in dev.
+const API_BASE = location.protocol.startsWith("http") ? "" : "http://localhost:8000";
+
+const el = (id) => document.getElementById(id);
+const dropZone   = el("dropZone");
+const fileInput  = el("fileInput");
+const preview    = el("preview");
+const emptyState = el("emptyState");
+const scan       = el("scan");
+const roName     = el("roName");
+const roDims     = el("roDims");
+const resetBtn   = el("resetBtn");
+const log        = el("log");
+const composer   = el("composer");
+const input      = el("input");
+const sendBtn    = el("sendBtn");
+const statusDot  = el("statusDot");
+const statusText = el("statusText");
+
+const state = {
+    imageFile: null,
+    sessionId: null,
+    busy: false,
 };
 
-// ============================================
-// DOM Elements
-// ============================================
-const elements = {
-    // Upload
-    dropZone: document.getElementById('dropZone'),
-    imageInput: document.getElementById('imageInput'),
-    previewContainer: document.getElementById('previewContainer'),
-    imagePreview: document.getElementById('imagePreview'),
-    removeImage: document.getElementById('removeImage'),
-
-    // Question
-    questionInput: document.getElementById('questionInput'),
-    charCount: document.getElementById('charCount'),
-    exampleBtns: document.querySelectorAll('.example-btn'),
-    submitBtn: document.getElementById('submitBtn'),
-
-    // Status
-    statusContainer: document.getElementById('statusContainer'),
-    statusMessage: document.getElementById('statusMessage'),
-
-    // Results
-    resultsPlaceholder: document.getElementById('resultsPlaceholder'),
-    resultsContent: document.getElementById('resultsContent'),
-    topAnswer: document.getElementById('topAnswer'),
-    confidenceFill: document.getElementById('confidenceFill'),
-    confidenceText: document.getElementById('confidenceText'),
-    altAnswersList: document.getElementById('altAnswersList'),
-
-    // Loading
-    loadingOverlay: document.getElementById('loadingOverlay')
-};
-
-// ============================================
-// State
-// ============================================
-let state = {
-    selectedFile: null,
-    isLoading: false
-};
-
-// ============================================
-// Utility Functions
-// ============================================
-
-/**
- * Show status message
- */
-function showStatus(message, type = 'error') {
-    elements.statusContainer.style.display = 'block';
-    elements.statusMessage.textContent = message;
-    elements.statusMessage.className = `status-message ${type}`;
-
-    // Auto-hide after 5 seconds
-    setTimeout(() => {
-        elements.statusContainer.style.display = 'none';
-    }, 5000);
+/* ----------------------------------------------------------------- status */
+function setStatus(text, kind) {
+    statusText.textContent = text;
+    statusDot.className = "status__dot" + (kind ? ` status__dot--${kind}` : "");
 }
 
-/**
- * Hide status message
- */
-function hideStatus() {
-    elements.statusContainer.style.display = 'none';
-}
+/* ------------------------------------------------------------------ image */
+function loadImage(file) {
+    if (!file || !file.type.startsWith("image/")) return;
+    state.imageFile = file;
+    state.sessionId = null;               // a new image starts a fresh conversation
+    resetConversation();
 
-/**
- * Validate file
- */
-function validateFile(file) {
-    if (!file) {
-        return { valid: false, error: 'No file selected' };
-    }
-
-    if (!CONFIG.supportedFormats.includes(file.type)) {
-        return {
-            valid: false,
-            error: `Unsupported format. Please use: ${CONFIG.supportedFormats.map(f => f.split('/')[1]).join(', ')}`
-        };
-    }
-
-    if (file.size > CONFIG.maxFileSize) {
-        return {
-            valid: false,
-            error: `File too large. Maximum size is ${CONFIG.maxFileSize / (1024 * 1024)}MB`
-        };
-    }
-
-    return { valid: true };
-}
-
-/**
- * Update submit button state
- */
-function updateSubmitButton() {
-    const hasImage = state.selectedFile !== null;
-    const hasQuestion = elements.questionInput.value.trim().length >= 2;
-    const canSubmit = hasImage && hasQuestion && !state.isLoading;
-
-    elements.submitBtn.disabled = !canSubmit;
-}
-
-/**
- * Show loading overlay
- */
-function showLoading() {
-    state.isLoading = true;
-    elements.loadingOverlay.style.display = 'flex';
-    elements.submitBtn.querySelector('.btn-text').textContent = 'Processing...';
-    elements.submitBtn.querySelector('.btn-loader').style.display = 'block';
-    updateSubmitButton();
-}
-
-/**
- * Hide loading overlay
- */
-function hideLoading() {
-    state.isLoading = false;
-    elements.loadingOverlay.style.display = 'none';
-    elements.submitBtn.querySelector('.btn-text').textContent = 'Get Answer';
-    elements.submitBtn.querySelector('.btn-loader').style.display = 'none';
-    updateSubmitButton();
-}
-
-/**
- * Format probability as percentage
- */
-function formatProbability(prob) {
-    return `${(prob * 100).toFixed(1)}%`;
-}
-
-// ============================================
-// Image Handling
-// ============================================
-
-/**
- * Handle file selection
- */
-function handleFileSelect(file) {
-    const validation = validateFile(file);
-
-    if (!validation.valid) {
-        showStatus(validation.error, 'error');
-        return;
-    }
-
-    state.selectedFile = file;
-    hideStatus();
-
-    // Show preview
-    const reader = new FileReader();
-    reader.onload = (e) => {
-        elements.imagePreview.src = e.target.result;
-        elements.previewContainer.style.display = 'block';
-        elements.dropZone.style.display = 'none';
+    const url = URL.createObjectURL(file);
+    preview.onload = () => {
+        roName.textContent = file.name;
+        roDims.textContent = `${preview.naturalWidth}×${preview.naturalHeight}`;
+        URL.revokeObjectURL(url);
     };
-    reader.readAsDataURL(file);
+    preview.src = url;
+    preview.hidden = false;
+    emptyState.hidden = true;
+    resetBtn.hidden = false;
 
-    updateSubmitButton();
+    input.disabled = false;
+    input.focus();
+    updateSendState();
+    setStatus("image loaded", "live");
 }
 
-/**
- * Remove selected image
- */
-function removeSelectedImage() {
-    state.selectedFile = null;
-    elements.imageInput.value = '';
-    elements.imagePreview.src = '';
-    elements.previewContainer.style.display = 'none';
-    elements.dropZone.style.display = 'block';
-
-    // Reset results
-    elements.resultsPlaceholder.style.display = 'block';
-    elements.resultsContent.style.display = 'none';
-
-    updateSubmitButton();
+function resetConversation() {
+    log.querySelectorAll(".msg:not(.msg--system)").forEach((n) => n.remove());
 }
 
-// ============================================
-// API Communication
-// ============================================
+/* ------------------------------------------------------------- drag & drop */
+dropZone.addEventListener("click", () => fileInput.click());
+dropZone.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); }
+});
+fileInput.addEventListener("change", (e) => loadImage(e.target.files[0]));
 
-/**
- * Send prediction request to API
- */
-async function submitPrediction() {
-    if (!state.selectedFile || elements.questionInput.value.trim().length < 2) {
-        return;
+["dragenter", "dragover"].forEach((ev) =>
+    dropZone.addEventListener(ev, (e) => {
+        e.preventDefault();
+        dropZone.classList.add("is-drag");
+    }));
+["dragleave", "drop"].forEach((ev) =>
+    dropZone.addEventListener(ev, (e) => {
+        e.preventDefault();
+        dropZone.classList.remove("is-drag");
+    }));
+dropZone.addEventListener("drop", (e) => {
+    const file = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (file) loadImage(file);
+});
+
+resetBtn.addEventListener("click", (e) => { e.stopPropagation(); fileInput.click(); });
+
+/* --------------------------------------------------------------- messages */
+function addUserMessage(text) {
+    const div = document.createElement("div");
+    div.className = "msg msg--user";
+    div.innerHTML = `<p></p>`;
+    div.querySelector("p").textContent = text;
+    log.appendChild(div);
+    scrollDown();
+}
+
+function addBotMessage() {
+    const div = document.createElement("div");
+    div.className = "msg msg--bot";
+    div.innerHTML =
+        `<span class="msg__lens" aria-hidden="true">◎</span>` +
+        `<div class="msg__body"><span class="typing"><span></span><span></span><span></span></span></div>`;
+    log.appendChild(div);
+    scrollDown();
+    return div;
+}
+
+function fillBotMessage(node, text, meta, isError) {
+    const body = node.querySelector(".msg__body");
+    body.innerHTML = `<p></p>`;
+    body.querySelector("p").textContent = text;
+    if (meta) {
+        const m = document.createElement("span");
+        m.className = "msg__meta";
+        m.textContent = meta;
+        body.appendChild(m);
+    }
+    if (isError) node.classList.add("is-error");
+    scrollDown();
+}
+
+function scrollDown() { log.scrollTop = log.scrollHeight; }
+
+/* ------------------------------------------------------------------ send */
+function updateSendState() {
+    sendBtn.disabled = state.busy || !state.imageFile || input.value.trim() === "";
+}
+
+async function send(question) {
+    state.busy = true;
+    updateSendState();
+    input.disabled = true;
+    scan.hidden = false;                       // the model is "looking"
+    setStatus("looking…", "busy");
+
+    addUserMessage(question);
+    const botNode = addBotMessage();
+
+    const form = new FormData();
+    form.append("question", question);
+    if (state.sessionId) {
+        form.append("session_id", state.sessionId);
+    } else {
+        form.append("image", state.imageFile);
     }
 
-    showLoading();
-    hideStatus();
-
     try {
-        const formData = new FormData();
-        formData.append('image', state.selectedFile);
-        formData.append('question', elements.questionInput.value.trim());
-        formData.append('top_k', CONFIG.topK);
-
-        const response = await fetch(`${CONFIG.apiBaseUrl}/predict`, {
-            method: 'POST',
-            body: formData
-        });
-
-        if (!response.ok) {
-            throw new Error(`Server error: ${response.status}`);
+        const res = await fetch(`${API_BASE}/chat`, { method: "POST", body: form });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            throw new Error(data.detail || `Request failed (${res.status})`);
         }
-
-        const result = await response.json();
-
-        if (!result.success) {
-            throw new Error(result.error || 'Prediction failed');
-        }
-
-        displayResults(result);
-
-    } catch (error) {
-        console.error('Prediction error:', error);
-
-        // Check if it's a network error
-        if (error.message.includes('Failed to fetch')) {
-            showStatus('Cannot connect to server. Make sure the API is running at ' + CONFIG.apiBaseUrl, 'error');
-        } else {
-            showStatus(error.message, 'error');
-        }
+        state.sessionId = data.session_id || state.sessionId;
+        fillBotMessage(botNode, data.answer, data.model ? `model · ${data.model}` : "");
+        setStatus("ready", "live");
+    } catch (err) {
+        fillBotMessage(
+            botNode,
+            humanError(err.message),
+            null,
+            true
+        );
+        setStatus("error", "error");
     } finally {
-        hideLoading();
+        scan.hidden = true;
+        state.busy = false;
+        input.disabled = false;
+        input.focus();
+        updateSendState();
     }
 }
 
-/**
- * Display prediction results
- */
-function displayResults(result) {
-    // Hide placeholder, show results
-    elements.resultsPlaceholder.style.display = 'none';
-    elements.resultsContent.style.display = 'block';
-
-    // Top answer
-    elements.topAnswer.textContent = result.top_answer;
-
-    // Confidence bar
-    const confidencePercent = result.confidence * 100;
-    elements.confidenceFill.style.width = `${confidencePercent}%`;
-    elements.confidenceText.textContent = `Confidence: ${formatProbability(result.confidence)}`;
-
-    // Alternative answers
-    elements.altAnswersList.innerHTML = '';
-
-    // Skip the first one (it's the top answer)
-    const alternatives = result.answers.slice(1);
-
-    alternatives.forEach(ans => {
-        const li = document.createElement('li');
-        li.innerHTML = `
-            <span class="alt-answer">${ans.answer}</span>
-            <span class="alt-prob">${formatProbability(ans.probability)}</span>
-        `;
-        elements.altAnswersList.appendChild(li);
-    });
-
-    // Show success status
-    showStatus('Prediction completed successfully!', 'success');
+function humanError(msg) {
+    if (/no api key|not configured|unavailable/i.test(msg))
+        return "Chat isn't connected yet — the server has no vision-model API key set.";
+    if (/failed to fetch|networkerror/i.test(msg))
+        return "Can't reach the server. Is the API running?";
+    return msg || "Something went wrong.";
 }
 
-// ============================================
-// Event Listeners
-// ============================================
-
-// Drop zone click
-elements.dropZone.addEventListener('click', () => {
-    elements.imageInput.click();
+/* ----------------------------------------------------------------- input */
+input.addEventListener("input", () => {
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight, 140) + "px";
+    updateSendState();
 });
-
-// File input change
-elements.imageInput.addEventListener('change', (e) => {
-    if (e.target.files && e.target.files[0]) {
-        handleFileSelect(e.target.files[0]);
+input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        composer.requestSubmit();
     }
 });
-
-// Drag and drop events
-elements.dropZone.addEventListener('dragover', (e) => {
+composer.addEventListener("submit", (e) => {
     e.preventDefault();
-    elements.dropZone.classList.add('drag-over');
+    const q = input.value.trim();
+    if (!q || state.busy || !state.imageFile) return;
+    input.value = "";
+    input.style.height = "auto";
+    send(q);
 });
 
-elements.dropZone.addEventListener('dragleave', (e) => {
-    e.preventDefault();
-    elements.dropZone.classList.remove('drag-over');
-});
-
-elements.dropZone.addEventListener('drop', (e) => {
-    e.preventDefault();
-    elements.dropZone.classList.remove('drag-over');
-
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-        handleFileSelect(e.dataTransfer.files[0]);
-    }
-});
-
-// Remove image button
-elements.removeImage.addEventListener('click', removeSelectedImage);
-
-// Question input
-elements.questionInput.addEventListener('input', (e) => {
-    const length = e.target.value.length;
-    elements.charCount.textContent = `${length}/200`;
-    updateSubmitButton();
-});
-
-// Enter key to submit
-elements.questionInput.addEventListener('keypress', (e) => {
-    if (e.key === 'Enter' && !elements.submitBtn.disabled) {
-        submitPrediction();
-    }
-});
-
-// Example question buttons
-elements.exampleBtns.forEach(btn => {
-    btn.addEventListener('click', () => {
-        elements.questionInput.value = btn.dataset.question;
-        elements.charCount.textContent = `${btn.dataset.question.length}/200`;
-        updateSubmitButton();
-    });
-});
-
-// Submit button
-elements.submitBtn.addEventListener('click', submitPrediction);
-
-// ============================================
-// Initialization
-// ============================================
-
-/**
- * Check API health on load
- */
-async function checkApiHealth() {
-    try {
-        const response = await fetch(`${CONFIG.apiBaseUrl}/health`);
-        const data = await response.json();
-
-        if (data.status === 'healthy') {
-            console.log('✓ API is healthy');
-            if (data.model_loaded) {
-                console.log('✓ Model is loaded');
-            }
-        }
-    } catch (error) {
-        console.warn('API health check failed:', error.message);
-        showStatus('Warning: Cannot connect to API server. Please ensure the backend is running.', 'error');
-    }
-}
-
-// Initialize on page load
-document.addEventListener('DOMContentLoaded', () => {
-    updateSubmitButton();
-    checkApiHealth();
-
-    console.log('VQA Frontend initialized');
-    console.log('API URL:', CONFIG.apiBaseUrl);
-});
+setStatus("ready");
