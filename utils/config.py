@@ -1,57 +1,84 @@
 """
 Configuration Module for VQA System
 ====================================
-This module centralizes all hyperparameters, model configurations, and path settings.
-Having a single configuration source ensures reproducibility and easy experimentation.
+Single, environment-driven source of truth for paths, model/training/inference
+settings, and the VLM (Vision-Language Model) provider config.
 
-Why This Structure:
-- Separation of concerns: Model configs, training configs, and paths are distinct
-- Easy ablation: Toggle attention mechanisms with boolean flags
-- Environment flexibility: Dataset paths are configurable for different machines
+Design goals:
+- Portable: no hardcoded machine paths. Everything resolves from the repo root
+  (or `VQA_PROJECT_ROOT`), and individual paths are overridable via env vars so
+  the identical code runs on Kaggle, Colab, Hugging Face Spaces, and locally.
+- No import-time side effects: importing this module never creates directories
+  (safe on read-only filesystems). Call `PATHS.ensure_dirs()` before writing.
 """
 
 import os
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import List, Optional
+
+
+# ---------------------------------------------------------------------------
+# Environment helpers
+# ---------------------------------------------------------------------------
+def _env(key: str, default: Optional[str] = None) -> Optional[str]:
+    """Return env var `key`, treating empty string as unset."""
+    val = os.environ.get(key)
+    return val if val not in (None, "") else default
+
+
+def _env_bool(key: str, default: bool = False) -> bool:
+    """Parse a boolean env var ('1/true/yes/on' -> True)."""
+    val = os.environ.get(key)
+    if val is None or val == "":
+        return default
+    return val.strip().lower() in ("1", "true", "yes", "on")
+
+
+def get_project_root() -> Path:
+    """Resolve the project root: `VQA_PROJECT_ROOT` if set, else the repo root."""
+    env_root = _env("VQA_PROJECT_ROOT")
+    if env_root:
+        return Path(env_root)
+    return Path(__file__).resolve().parent.parent
 
 
 @dataclass
 class PathConfig:
     """
-    Dataset and output paths configuration.
-    
-    All paths are configurable to support different environments.
-    Default assumes data is in d:/cnn/data/raw/ as approved in implementation plan.
+    Dataset and output paths — all derived from the project root and overridable
+    via environment variables. Construction has no filesystem side effects;
+    call `ensure_dirs()` explicitly before writing outputs.
     """
-    # Base project directory
-    project_root: str = "d:/cnn"
-    
-    # Raw data directories (downloaded datasets)
-    raw_data_dir: str = "d:/cnn/data/raw"
-    coco_images_dir: str = "d:/cnn/data/raw/coco_val2017/images"  # COCO val2017 images
-    vqa_annotations_dir: str = "d:/cnn/data/raw/vqa_v2"   # VQA v2 annotations
-    
-    # Processed data directories
-    processed_dir: str = "d:/cnn/data/processed"
-    vocab_file: str = "d:/cnn/data/processed/answer_vocab.json"
-    question_vocab_file: str = "d:/cnn/data/processed/question_vocab.json"
-    
-    # Model checkpoints
-    checkpoint_dir: str = "d:/cnn/checkpoints"
-    best_model_path: str = "d:/cnn/checkpoints/best_model.pth"
-    
-    # Logs
-    log_dir: str = "d:/cnn/logs"
-    
+    project_root: str = field(default_factory=lambda: str(get_project_root()))
+
     def __post_init__(self):
-        """Create necessary directories if they don't exist."""
-        dirs_to_create = [
-            self.processed_dir,
-            self.checkpoint_dir,
-            self.log_dir
-        ]
-        for dir_path in dirs_to_create:
-            os.makedirs(dir_path, exist_ok=True)
+        root = Path(self.project_root)
+        self.raw_data_dir = _env("VQA_DATA_DIR", str(root / "data" / "raw"))
+        self.coco_images_dir = _env(
+            "VQA_COCO_IMAGES_DIR",
+            str(Path(self.raw_data_dir) / "coco_val2017" / "images"),
+        )
+        self.vqa_annotations_dir = _env(
+            "VQA_VQA_ANNOTATIONS_DIR", str(Path(self.raw_data_dir) / "vqa_v2")
+        )
+        self.processed_dir = _env(
+            "VQA_PROCESSED_DIR", str(root / "data" / "processed")
+        )
+        self.vocab_file = str(Path(self.processed_dir) / "answer_vocab.json")
+        self.question_vocab_file = str(
+            Path(self.processed_dir) / "question_vocab.json"
+        )
+        self.checkpoint_dir = _env(
+            "VQA_CHECKPOINT_DIR", str(root / "checkpoints")
+        )
+        self.best_model_path = str(Path(self.checkpoint_dir) / "best_model.pth")
+        self.log_dir = _env("VQA_LOG_DIR", str(root / "logs"))
+
+    def ensure_dirs(self) -> None:
+        """Create output directories. Call this before writing checkpoints/logs."""
+        for d in [self.processed_dir, self.checkpoint_dir, self.log_dir]:
+            os.makedirs(d, exist_ok=True)
 
 
 @dataclass
