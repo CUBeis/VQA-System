@@ -44,7 +44,9 @@ PROJECT_ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from models.vqa_model import VQAModel, create_vqa_model
-from data.dataset import VQADataset, create_train_val_loaders, create_demo_loaders
+from data.dataset import (
+    VQADataset, create_train_val_loaders, create_demo_loaders, DataIntegrityError
+)
 from utils.config import PATHS, MODEL, TRAINING, get_device, print_config
 from utils.metrics import VQAAccuracy, AverageMeter, MetricsLogger, compute_accuracy
 
@@ -462,6 +464,9 @@ def main():
     # Get device
     device = get_device()
     print(f"\nUsing device: {device}")
+
+    # Ensure output directories exist (processed vocab, checkpoints, logs)
+    PATHS.ensure_dirs()
     
     # =========================================================================
     # Create data loaders
@@ -492,16 +497,11 @@ def main():
             # Save vocabularies
             tokenizer.save(PATHS.question_vocab_file)
             answer_vocab.save(PATHS.vocab_file)
-        except FileNotFoundError as e:
-            print(f"\n[ERROR] Data files not found: {e}")
-            print("[INFO] Falling back to demo mode. Download the real data or use --demo flag.")
-            args.demo = True
-            train_loader, val_loader = create_demo_loaders(
-                num_train=min(args.subset, 1000),
-                num_val=200,
-                batch_size=args.batch_size
-            )
-            vocab_size = 10000
+        except (FileNotFoundError, DataIntegrityError) as e:
+            print(f"\n[ERROR] Could not load real VQA data: {e}")
+            print("[HINT] Check --images-dir / --questions-file / --annotations-file. "
+                  "To intentionally train on random data, pass --demo explicitly.")
+            sys.exit(1)
     
     print(f"\nData loaded:")
     print(f"  Train batches: {len(train_loader)}")
