@@ -37,7 +37,8 @@ import uvicorn
 PROJECT_ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from api.inference import VQAInference, get_inference_engine
+# NOTE: api.inference (and its torch dependency) is imported lazily inside
+# get_engine(), so a chat-only deployment stays lean and boots without torch.
 from api.chat_service import ChatService
 from api.vlm_client import VLMError, VLMNotConfigured
 from utils.config import VLM
@@ -92,14 +93,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Global inference engine (initialized on first request)
-inference_engine: Optional[VQAInference] = None
+# Global inference engine (initialized on first request; imports torch lazily)
+inference_engine = None
 
 
-def get_engine() -> VQAInference:
-    """Get or create inference engine."""
+def get_engine():
+    """Get or create the baseline inference engine (imports torch on first use)."""
     global inference_engine
     if inference_engine is None:
+        from api.inference import VQAInference  # lazy: keeps chat deploys torch-free
         inference_engine = VQAInference()
         inference_engine.load()
     return inference_engine
@@ -122,15 +124,16 @@ def get_chat_service() -> ChatService:
 # Endpoints
 # =============================================================================
 
-@app.get("/", tags=["Root"])
-async def root():
-    """Root endpoint with API information."""
+@app.get("/api", tags=["Root"])
+async def api_info():
+    """API information (the web UI is served at '/')."""
     return {
         "name": "VQA API",
         "version": "1.0.0",
         "description": "Visual Question Answering System",
         "endpoints": {
-            "predict": "POST /predict - Submit image and question",
+            "chat": "POST /chat - Conversational VQA over the VLM",
+            "predict": "POST /predict - Baseline single-shot prediction",
             "health": "GET /health - Health check",
             "model-info": "GET /model-info - Model information",
             "docs": "GET /docs - API documentation"
@@ -326,21 +329,25 @@ async def chat(
 
 @app.on_event("startup")
 async def startup_event():
-    """Initialize model on startup."""
-    print("[API] Starting VQA API server...")
-    try:
-        # Pre-load the inference engine
-        engine = get_engine()
-        print(f"[API] Model loaded successfully on {engine.device}")
-    except Exception as e:
-        print(f"[API] Warning: Could not pre-load model: {e}")
-        print("[API] Model will be loaded on first request")
+    """Log startup. The baseline model and the VLM client both load lazily on
+    first use, so the app boots instantly and a chat-only deploy needs no torch."""
+    print("[API] VQA API server ready.")
+    print(f"[API] VLM provider={VLM.provider} model={VLM.model_id} "
+          f"key_set={VLM.is_configured}")
 
 
 @app.on_event("shutdown")
 async def shutdown_event():
     """Cleanup on shutdown."""
     print("[API] Shutting down VQA API server...")
+
+
+# Serve the web UI (frontend/) at the root. Mounted AFTER the API routes so that
+# /chat, /predict, /health, /docs, etc. take precedence over the static handler.
+FRONTEND_DIR = PROJECT_ROOT / "frontend"
+if FRONTEND_DIR.is_dir():
+    from fastapi.staticfiles import StaticFiles
+    app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")
 
 
 # =============================================================================
