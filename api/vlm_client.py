@@ -57,6 +57,10 @@ class VLMClient:
             self._client = OpenAI(
                 base_url=self.config.base_url,
                 api_key=self.config.api_key,
+                # Our own loop handles retries; the SDK's hidden retries would
+                # stack timeouts into multi-minute hangs on serverless.
+                max_retries=0,
+                timeout=getattr(self.config, "request_timeout", 60),
             )
         return self._client
 

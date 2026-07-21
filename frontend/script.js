@@ -10,9 +10,11 @@
 const API_BASE = location.protocol.startsWith("http") ? "" : "http://localhost:8000";
 
 // Images are downscaled client-side before sending: smaller uploads, faster
-// VLM calls, and well under the server's payload cap.
+// VLM calls, and within NIM's inline-image limit (~200 KB base64 max — larger
+// images get rejected upstream). Quality steps down until the budget is met.
 const MAX_IMAGE_EDGE = 1024;
-const JPEG_QUALITY = 0.85;
+const JPEG_QUALITIES = [0.85, 0.7, 0.55, 0.4];
+const MAX_DATA_URL_CHARS = 240_000; // ≈180 KB of JPEG bytes
 
 const el = (id) => document.getElementById(id);
 const dropZone   = el("dropZone");
@@ -61,7 +63,12 @@ function loadImage(file) {
         ctx.fillRect(0, 0, w, h);
         ctx.drawImage(img, 0, 0, w, h);
 
-        state.imageDataUrl = canvas.toDataURL("image/jpeg", JPEG_QUALITY);
+        // Step quality down until the encoded image fits the inline budget.
+        let dataUrl = canvas.toDataURL("image/jpeg", JPEG_QUALITIES[0]);
+        for (let i = 1; i < JPEG_QUALITIES.length && dataUrl.length > MAX_DATA_URL_CHARS; i++) {
+            dataUrl = canvas.toDataURL("image/jpeg", JPEG_QUALITIES[i]);
+        }
+        state.imageDataUrl = dataUrl;
         state.history = [];               // new image = fresh conversation
         resetConversation();
 
