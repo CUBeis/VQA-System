@@ -101,12 +101,6 @@ docs/          Engineering notes & the debugging story
 - [x] Phase 4b — Live deployment ([vqa-chat.vercel.app](https://vqa-chat.vercel.app), serverless on Vercel)
 - [ ] Phase 5 — Evaluation harness (baseline vs VLM) + polish
 
-## Credits
-
-Originally built as an Advanced CNN course project by Zeyad Mohamed, Youssef
-Mahmoud, Maryam Aboelhasan, Mokhtar Mohamed, and Youssef Fahmy. Rebuilt and
-extended into a conversational system thereafter.
-
 ## License
 
 Educational / portfolio use.
