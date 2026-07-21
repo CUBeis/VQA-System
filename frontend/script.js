@@ -1,12 +1,18 @@
 /* =========================================================================
-   VQA chat — talks to the FastAPI /chat endpoint.
+   VQA chat — talks to the stateless FastAPI /chat endpoint.
 
-   First turn:  POST /chat  (multipart: image + question)  -> { session_id, answer, model }
-   Follow-ups:  POST /chat  (multipart: session_id + question)
+   The browser OWNS the conversation: it keeps the image (downscaled to a
+   JPEG data URL) plus the full text history, and sends both as JSON with
+   every turn. The server holds no session state.
    ========================================================================= */
 
-// Same-origin when served by the API (e.g. Hugging Face Space); localhost in dev.
+// Same-origin when served by the API; localhost in dev (file:// opening).
 const API_BASE = location.protocol.startsWith("http") ? "" : "http://localhost:8000";
+
+// Images are downscaled client-side before sending: smaller uploads, faster
+// VLM calls, and well under the server's payload cap.
+const MAX_IMAGE_EDGE = 1024;
+const JPEG_QUALITY = 0.85;
 
 const el = (id) => document.getElementById(id);
 const dropZone   = el("dropZone");
@@ -25,8 +31,8 @@ const statusDot  = el("statusDot");
 const statusText = el("statusText");
 
 const state = {
-    imageFile: null,
-    sessionId: null,
+    imageDataUrl: null,          // downscaled JPEG data URL, pinned per conversation
+    history: [],                 // [{role: "user"|"assistant", text}] — oldest first
     busy: false,
 };
 
@@ -39,25 +45,46 @@ function setStatus(text, kind) {
 /* ------------------------------------------------------------------ image */
 function loadImage(file) {
     if (!file || !file.type.startsWith("image/")) return;
-    state.imageFile = file;
-    state.sessionId = null;               // a new image starts a fresh conversation
-    resetConversation();
 
     const url = URL.createObjectURL(file);
-    preview.onload = () => {
-        roName.textContent = file.name;
-        roDims.textContent = `${preview.naturalWidth}×${preview.naturalHeight}`;
-        URL.revokeObjectURL(url);
-    };
-    preview.src = url;
-    preview.hidden = false;
-    emptyState.hidden = true;
-    resetBtn.hidden = false;
+    const img = new Image();
+    img.onload = () => {
+        const scale = Math.min(1, MAX_IMAGE_EDGE / Math.max(img.naturalWidth, img.naturalHeight));
+        const w = Math.max(1, Math.round(img.naturalWidth * scale));
+        const h = Math.max(1, Math.round(img.naturalHeight * scale));
 
-    input.disabled = false;
-    input.focus();
-    updateSendState();
-    setStatus("image loaded", "live");
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff";        // flatten PNG transparency for JPEG
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+
+        state.imageDataUrl = canvas.toDataURL("image/jpeg", JPEG_QUALITY);
+        state.history = [];               // new image = fresh conversation
+        resetConversation();
+
+        preview.src = state.imageDataUrl;
+        preview.hidden = false;
+        emptyState.hidden = true;
+        resetBtn.hidden = false;
+        roName.textContent = file.name;
+        roDims.textContent = scale < 1
+            ? `${img.naturalWidth}×${img.naturalHeight} → ${w}×${h}`
+            : `${w}×${h}`;
+        URL.revokeObjectURL(url);
+
+        input.disabled = false;
+        input.focus();
+        updateSendState();
+        setStatus("image loaded", "live");
+    };
+    img.onerror = () => {
+        URL.revokeObjectURL(url);
+        setStatus("could not read image", "error");
+    };
+    img.src = url;
 }
 
 function resetConversation() {
@@ -127,7 +154,7 @@ function scrollDown() { log.scrollTop = log.scrollHeight; }
 
 /* ------------------------------------------------------------------ send */
 function updateSendState() {
-    sendBtn.disabled = state.busy || !state.imageFile || input.value.trim() === "";
+    sendBtn.disabled = state.busy || !state.imageDataUrl || input.value.trim() === "";
 }
 
 async function send(question) {
@@ -140,30 +167,27 @@ async function send(question) {
     addUserMessage(question);
     const botNode = addBotMessage();
 
-    const form = new FormData();
-    form.append("question", question);
-    if (state.sessionId) {
-        form.append("session_id", state.sessionId);
-    } else {
-        form.append("image", state.imageFile);
-    }
-
     try {
-        const res = await fetch(`${API_BASE}/chat`, { method: "POST", body: form });
+        const res = await fetch(`${API_BASE}/chat`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                question,
+                image_data_url: state.imageDataUrl,
+                history: state.history,
+            }),
+        });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
             throw new Error(data.detail || `Request failed (${res.status})`);
         }
-        state.sessionId = data.session_id || state.sessionId;
+        // Only a successful exchange enters the history the next turn re-sends.
+        state.history.push({ role: "user", text: question });
+        state.history.push({ role: "assistant", text: data.answer });
         fillBotMessage(botNode, data.answer, data.model ? `model · ${data.model}` : "");
         setStatus("ready", "live");
     } catch (err) {
-        fillBotMessage(
-            botNode,
-            humanError(err.message),
-            null,
-            true
-        );
+        fillBotMessage(botNode, humanError(err.message), null, true);
         setStatus("error", "error");
     } finally {
         scan.hidden = true;
@@ -197,7 +221,7 @@ input.addEventListener("keydown", (e) => {
 composer.addEventListener("submit", (e) => {
     e.preventDefault();
     const q = input.value.trim();
-    if (!q || state.busy || !state.imageFile) return;
+    if (!q || state.busy || !state.imageDataUrl) return;
     input.value = "";
     input.style.height = "auto";
     send(q);
