@@ -22,9 +22,8 @@ Then access:
 
 import os
 import sys
-import uuid
 from pathlib import Path
-from typing import Optional, List
+from typing import Optional, List, Literal
 from io import BytesIO
 
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException, Depends
@@ -287,44 +286,55 @@ async def predict_batch(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+class ChatTurn(BaseModel):
+    """One prior conversation entry, held client-side."""
+    role: Literal["user", "assistant"]
+    text: str
+
+
+class ChatRequest(BaseModel):
+    """Stateless chat request: the browser sends the whole conversation."""
+    question: str
+    image_data_url: str
+    history: List[ChatTurn] = []
+
+
+# ~4.5 MB decoded — the frontend downscales to ~1024px JPEG, far below this.
+MAX_IMAGE_DATA_URL_CHARS = 6_000_000
+
+
 @app.post("/chat", tags=["Chat"])
-async def chat(
-    question: str = Form(..., description="Question about the image"),
-    image: Optional[UploadFile] = File(None, description="Image (send on the first turn)"),
-    session_id: Optional[str] = Form(None, description="Existing session id for follow-ups"),
-    svc: ChatService = Depends(get_chat_service),
-):
+async def chat(req: ChatRequest, svc: ChatService = Depends(get_chat_service)):
     """
-    Conversational, image-grounded VQA over the VLM.
+    Conversational, image-grounded VQA over the VLM — **stateless**.
 
-    - **First turn:** send an image + question -> returns a `session_id` and answer.
-    - **Follow-ups:** send `session_id` + question (no image) to continue with memory.
+    The client holds the conversation (downscaled image as a `data:` URL plus
+    the text history) and sends it with every turn, so the server keeps no
+    session state and survives restarts/cold starts.
     """
-    if not question or not question.strip():
+    if not req.question.strip():
         raise HTTPException(status_code=400, detail="Question must not be empty")
-
-    if image is not None:
-        if image.content_type and not image.content_type.startswith("image/"):
-            raise HTTPException(status_code=400, detail="File must be an image")
-        image_bytes = await image.read()
-        sid = session_id or uuid.uuid4().hex
-        svc.start_session(sid, image_bytes, mime=image.content_type or "image/jpeg")
-    else:
-        sid = session_id
-        if not sid or sid not in svc.sessions:
-            raise HTTPException(
-                status_code=400,
-                detail="No active session. Upload an image to start a conversation.",
-            )
+    if not req.image_data_url.startswith("data:image/"):
+        raise HTTPException(
+            status_code=400, detail="image_data_url must be a data:image/* URL"
+        )
+    if len(req.image_data_url) > MAX_IMAGE_DATA_URL_CHARS:
+        raise HTTPException(
+            status_code=413, detail="Image too large — downscale it before sending"
+        )
 
     try:
-        result = svc.ask(sid, question.strip())
+        result = svc.ask(
+            req.image_data_url,
+            [t.model_dump() for t in req.history],
+            req.question.strip(),
+        )
     except VLMNotConfigured as e:
         raise HTTPException(status_code=503, detail=f"Chat unavailable: {e}")
     except VLMError as e:
         raise HTTPException(status_code=502, detail=f"VLM error: {e}")
 
-    return {"session_id": sid, **result}
+    return result
 
 
 @app.on_event("startup")

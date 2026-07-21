@@ -7,9 +7,9 @@ from api.main import app, get_chat_service
 from api.chat_service import ChatService
 
 # NOTE: TestClient(app) is used WITHOUT the context manager so the app's
-# startup event (which pre-loads the heavy inference engine) does not run.
+# startup event does not run.
 
-JPEG = b"\xff\xd8\xff\xe0fake"
+IMG_URL = "data:image/jpeg;base64,AAAA"
 
 
 def _service(reply="a cat"):
@@ -24,37 +24,53 @@ def _clear_overrides():
     app.dependency_overrides.clear()
 
 
-def test_chat_first_turn_with_image_returns_session_and_answer():
+def test_chat_returns_answer():
     app.dependency_overrides[get_chat_service] = lambda: _service("a cat")
     client = TestClient(app)
-    r = client.post(
-        "/chat",
-        data={"question": "what is it?"},
-        files={"image": ("x.jpg", JPEG, "image/jpeg")},
-    )
+    r = client.post("/chat", json={
+        "question": "what is it?", "image_data_url": IMG_URL, "history": [],
+    })
     assert r.status_code == 200, r.text
-    body = r.json()
-    assert body["answer"] == "a cat"
-    assert body["session_id"]
+    assert r.json()["answer"] == "a cat"
+    assert r.json()["model"] == "m"
 
 
-def test_chat_followup_uses_same_session():
+def test_chat_forwards_history_turns():
     svc = _service("blue")
     app.dependency_overrides[get_chat_service] = lambda: svc
     client = TestClient(app)
-    r1 = client.post(
-        "/chat",
-        data={"question": "q1"},
-        files={"image": ("x.jpg", JPEG, "image/jpeg")},
-    )
-    sid = r1.json()["session_id"]
-    r2 = client.post("/chat", data={"question": "q2 follow up", "session_id": sid})
-    assert r2.status_code == 200, r2.text
-    assert r2.json()["session_id"] == sid
+    r = client.post("/chat", json={
+        "question": "q2",
+        "image_data_url": IMG_URL,
+        "history": [{"role": "user", "text": "q1"},
+                    {"role": "assistant", "text": "a1"}],
+    })
+    assert r.status_code == 200, r.text
+    messages = svc.vlm.chat.call_args.args[0]
+    assert [m["role"] for m in messages] == ["system", "user", "assistant", "user"]
 
 
-def test_chat_without_image_or_session_is_400():
+def test_chat_rejects_non_image_data_url():
     app.dependency_overrides[get_chat_service] = lambda: _service()
     client = TestClient(app)
-    r = client.post("/chat", data={"question": "q", "session_id": "ghost"})
+    r = client.post("/chat", json={
+        "question": "q", "image_data_url": "data:text/plain;base64,xx", "history": [],
+    })
     assert r.status_code == 400
+
+
+def test_chat_missing_image_is_422():
+    app.dependency_overrides[get_chat_service] = lambda: _service()
+    client = TestClient(app)
+    r = client.post("/chat", json={"question": "q"})
+    assert r.status_code == 422
+
+
+def test_chat_oversized_image_is_413():
+    app.dependency_overrides[get_chat_service] = lambda: _service()
+    client = TestClient(app)
+    huge = "data:image/jpeg;base64," + "A" * 6_000_001
+    r = client.post("/chat", json={
+        "question": "q", "image_data_url": huge, "history": [],
+    })
+    assert r.status_code == 413
