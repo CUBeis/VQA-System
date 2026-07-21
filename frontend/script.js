@@ -33,7 +33,8 @@ const statusDot  = el("statusDot");
 const statusText = el("statusText");
 
 const state = {
-    imageDataUrl: null,          // downscaled JPEG data URL, pinned per conversation
+    imageDataUrl: null,          // downscaled JPEG data URL sent to the API
+    previewUrl: null,            // full-quality object URL shown in the frame
     history: [],                 // [{role: "user"|"assistant", text}] — oldest first
     busy: false,
 };
@@ -72,15 +73,18 @@ function loadImage(file) {
         state.history = [];               // new image = fresh conversation
         resetConversation();
 
-        preview.src = state.imageDataUrl;
+        // Preview the ORIGINAL at full quality; compression is API-only.
+        if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
+        state.previewUrl = url;
+        preview.src = url;
         preview.hidden = false;
+        dropZone.classList.add("has-image");   // frame hugs the image's ratio
         emptyState.hidden = true;
         resetBtn.hidden = false;
         roName.textContent = file.name;
         roDims.textContent = scale < 1
             ? `${img.naturalWidth}×${img.naturalHeight} → ${w}×${h}`
             : `${w}×${h}`;
-        URL.revokeObjectURL(url);
 
         input.disabled = false;
         input.focus();
