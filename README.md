@@ -40,10 +40,23 @@ trained on Kaggle (free GPU) · deployed on Hugging Face Spaces (free).
 
 ## Results
 
-Honest benchmarks are published after the baseline is retrained on aligned VQA v2
-data (Phase 2). This section will link the public Kaggle training notebook and show
-top-1/top-5 accuracy with a per-question-type breakdown. **No numbers are claimed
-until they are reproducible.**
+The from-scratch baseline was retrained on **aligned VQA v2 `val2014`** data (30k-sample
+subset, 80/20 split) on a free Kaggle GPU. Reproducible via
+[`notebooks/kaggle_train.py`](notebooks/kaggle_train.py) (see [`notebooks/KAGGLE_SETUP.md`](notebooks/KAGGLE_SETUP.md)).
+
+| Model | Val top-1 | Val top-5 |
+| --- | --- | --- |
+| Original (broken data pipeline) | 0.06% | 0.4% |
+| Random chance (1000 classes) | 0.1% | 0.5% |
+| **Fixed baseline** — 17M params, from scratch, 11 epochs | **34.0%** | **72.0%** |
+
+Validation accuracy climbed monotonically (27.7% → 34.0% top-1; 62.9% → 72.0% top-5)
+with no overfitting — the curve was still rising at the final epoch, so there is
+headroom. This is a deliberately honest **baseline**: a small model trained from
+scratch on a subset, not a pretrained VLM. Fixing the silent data-alignment bug is
+what moved it from random to genuinely learning — see
+[`docs/DEBUGGING_STORY.md`](docs/DEBUGGING_STORY.md). Modern open-ended accuracy comes
+from the conversational Track B layer.
 
 ## Running locally (dev)
 
@@ -80,10 +93,11 @@ docs/          Engineering notes & the debugging story
 ## Roadmap
 
 - [x] Phase 0 — Foundation & honest reset (portable config, honest docs)
-- [ ] Phase 1 — Fix the baseline data pipeline (root-cause the 0% accuracy)
-- [ ] Phase 2 — Train & benchmark the baseline on Kaggle (honest numbers)
-- [ ] Phase 3 — Conversational VLM backend (NVIDIA NIM, multi-turn memory)
-- [ ] Phase 4 — Chat frontend + Hugging Face Spaces deployment
+- [x] Phase 1 — Fix the baseline data pipeline (root-caused the 0% accuracy)
+- [x] Phase 2 — Trained & benchmarked on Kaggle (34.0% top-1 / 72.0% top-5)
+- [x] Phase 3 — Conversational VLM backend (NVIDIA NIM, multi-turn memory)
+- [x] Phase 4a — Chat frontend (multi-turn UI)
+- [ ] Phase 4b — Live deployment
 - [ ] Phase 5 — Evaluation harness (baseline vs VLM) + polish
 
 ## Credits
