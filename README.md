@@ -1,105 +1,153 @@
-# Visual Question Answering (VQA) — Baseline + Conversational VLM
+<div align="center">
 
-Ask questions about any image. This project pairs a **from-scratch multimodal
-baseline** (custom CNN + Transformer + cross-attention, trained on VQA v2) with a
-**conversational Vision-Language layer** that answers open-ended, multi-turn
-questions about an uploaded image.
+# ◎ VQA — Visual Question Answering
 
-> **🔴 Live demo: [vqa-chat.vercel.app](https://vqa-chat.vercel.app)** — upload an
-> image and chat about it. Read the honest engineering story in
-> [`docs/DEBUGGING_STORY.md`](docs/DEBUGGING_STORY.md).
+**Upload a photo. Ask anything about it — in English or Arabic. Get answers in seconds.**
+
+[**🔴 Try the live demo → vqa-chat.vercel.app**](https://vqa-chat.vercel.app)
+
+![Python](https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white)
+![PyTorch](https://img.shields.io/badge/PyTorch-baseline_trained_from_scratch-EE4C2C?logo=pytorch&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-stateless_API-009688?logo=fastapi&logoColor=white)
+![NVIDIA NIM](https://img.shields.io/badge/NVIDIA_NIM-Llama_3.2_Vision-76B900?logo=nvidia&logoColor=white)
+![Vercel](https://img.shields.io/badge/Vercel-serverless-000000?logo=vercel&logoColor=white)
+![Bilingual](https://img.shields.io/badge/languages-English_·_العربية-FF7A59)
+
+<img src="docs/assets/demo.jpg" alt="VQA chat answering questions about an uploaded photo — including identifying a can of Fanta a child is holding" width="900">
+
+*A real conversation: it spots the exact soda brand in the child's hand, then describes the whole scene on request.*
+
+</div>
 
 ---
 
-## Why this project is interesting
+## What this is
 
-It is a real "inherited a broken system and fixed it" story, not a greenfield toy:
+A conversational **vision-language system** with two honest layers:
 
-1. **Diagnosed a silent failure.** The original model scored at random (~0%) while
-   its docs claimed 80%. The cause was a COCO 2014-vs-2017 image/question split
-   mismatch that starved the data loader — [full write-up](docs/DEBUGGING_STORY.md).
-2. **Rebuilt it into two honest tracks** (below).
-3. **Shipped it** as a free, hosted, conversational demo.
+- **💬 Conversational VQA** — upload an image and chat about it with multi-turn
+  memory ("what about the one on the left?" works). Powered by Llama 3.2 Vision
+  through NVIDIA NIM's OpenAI-compatible API.
+- **🧠 From-scratch baseline** — a custom CNN (ResNet-style with SE + spatial
+  attention), a hand-written Transformer text encoder, and cross-attention
+  fusion, trained on VQA v2 with **honest, reproducible benchmarks**.
+- **🌍 Bilingual** — full Arabic support: RTL interface toggle (ع), Arabic
+  typography, and answers in whichever language you ask in.
+- **📦 Stateless architecture** — the browser holds the conversation (downscaled
+  image + history), so the backend has zero session state and deploys serverless
+  for free.
 
-## Architecture: two tracks
+## The story: inherited broken, shipped working
 
-**Track A — Baseline (built from scratch):** custom ResNet image encoder with
-Squeeze-and-Excitation + spatial attention, a hand-written Transformer text
-encoder, cross-attention fusion, and an answer head over the top-1000 answers.
-This is the "I understand the fundamentals" track, reported with **honest** metrics.
+This began as a university course project that **reported 80% accuracy but
+actually scored 0.06% — exactly random chance**. Rebuilding it honestly became
+the project:
 
-**Track B — Conversational flagship:** a provider-agnostic Vision-Language client
-(defaulting to **NVIDIA NIM**, free & OpenAI-compatible, model
-`meta/llama-3.2-90b-vision-instruct`) that supports open-ended, multi-turn Q&A about
-an image, with optional live side-by-side against the Track A baseline.
+1. **Root-caused the silent failure.** VQA v2 questions index COCO **2014**
+   image IDs, but the loader pointed at COCO **2017** images. Near-zero pairs
+   resolved; the model trained on almost nothing, and a silent demo-data
+   fallback masked it. → [Full debugging write-up](docs/DEBUGGING_STORY.md)
+2. **Made failure loud.** A `DataIntegrityError` guard now aborts before wasting
+   GPU time, an overfit test proves the architecture learns, and the silent
+   fallback is gone.
+3. **Retrained on aligned data** (free Kaggle GPU) — accuracy went from random
+   to a genuinely learning model.
+4. **Built the modern layer on top** and shipped it — free, hosted, bilingual.
 
-## Tech stack
+## Honest results
 
-PyTorch · FastAPI · NVIDIA NIM (OpenAI-compatible VLM API) · vanilla JS frontend ·
-trained on Kaggle (free GPU) · deployed serverless on Vercel (free) with a
-stateless chat API (the browser holds the conversation).
-
-## Results
-
-The from-scratch baseline was retrained on **aligned VQA v2 `val2014`** data (30k-sample
-subset, 80/20 split) on a free Kaggle GPU. Reproducible via
-[`notebooks/kaggle_train.py`](notebooks/kaggle_train.py) (see [`notebooks/KAGGLE_SETUP.md`](notebooks/KAGGLE_SETUP.md)).
+Trained on aligned VQA v2 `val2014` (30k-sample subset, 80/20 split, 11 epochs,
+Kaggle P100). Reproducible via [`notebooks/kaggle_train.py`](notebooks/kaggle_train.py)
+([setup guide](notebooks/KAGGLE_SETUP.md)).
 
 | Model | Val top-1 | Val top-5 |
-| --- | --- | --- |
+| --- | ---: | ---: |
 | Original (broken data pipeline) | 0.06% | 0.4% |
 | Random chance (1000 classes) | 0.1% | 0.5% |
-| **Fixed baseline** — 17M params, from scratch, 11 epochs | **34.0%** | **72.0%** |
+| **Fixed baseline** — 17M params, from scratch | **34.0%** | **72.0%** |
 
-Validation accuracy climbed monotonically (27.7% → 34.0% top-1; 62.9% → 72.0% top-5)
-with no overfitting — the curve was still rising at the final epoch, so there is
-headroom. This is a deliberately honest **baseline**: a small model trained from
-scratch on a subset, not a pretrained VLM. Fixing the silent data-alignment bug is
-what moved it from random to genuinely learning — see
-[`docs/DEBUGGING_STORY.md`](docs/DEBUGGING_STORY.md). Modern open-ended accuracy comes
-from the conversational Track B layer.
+Validation accuracy climbed monotonically (27.7% → 34.0% top-1) with no
+overfitting — the curve was still rising at the final epoch. This is a
+deliberately honest **baseline**, not a pretrained VLM; open-ended answering
+comes from the conversational layer above it.
 
-## Running locally (dev)
+## Architecture
 
-```bash
-python -m venv venv && venv\Scripts\activate   # Windows
-pip install -r requirements-serve.txt          # serving only
-cp .env.example .env                            # add your NVIDIA_API_KEY
-uvicorn api.main:app --reload --port 8000
+```mermaid
+flowchart LR
+    B["Browser<br/>holds image + chat history<br/>(EN / AR, RTL-aware)"] -->|"JSON POST /chat"| A["FastAPI<br/>stateless chat service"]
+    A -->|"OpenAI-compatible API"| N["NVIDIA NIM<br/>Llama 3.2 Vision"]
+    A -.->|"/predict (baseline)"| T
+    subgraph T ["Track A — built from scratch"]
+        direction LR
+        C["Custom ResNet<br/>SE + spatial attention"] --> F["Cross-attention<br/>fusion"]
+        X["Custom Transformer<br/>text encoder"] --> F
+        F --> H["Answer head<br/>top-1000 classes"]
+    end
 ```
 
-Get a free NVIDIA NIM key at https://build.nvidia.com (Developer Program).
+Design choices worth noting:
 
-## Configuration
+- **Client-held sessions.** Chat completions are stateless upstream anyway, so
+  the browser re-sends the (trimmed) history + image each turn. Servers restart,
+  cold-start, and scale without losing conversations.
+- **Provider-agnostic VLM client.** One env var swaps models
+  (`VLM_MODEL_ID`); any OpenAI-compatible endpoint works. Hidden SDK retries are
+  disabled so failures surface in seconds, not silent minutes.
+- **Fits free-tier limits by design.** Images are downscaled client-side
+  (≤1024px, quality-stepped JPEG) to fit NIM's inline-image cap and Vercel's
+  payload limit.
 
-All settings are environment-driven (see `.env.example` and `utils/config.py`).
-Paths resolve from the repo root by default and are overridable (`VQA_PROJECT_ROOT`,
-`VQA_COCO_IMAGES_DIR`, ...) so the same code runs on Kaggle, Colab, HF Spaces, and
-locally with no edits.
+## Run it locally
+
+```bash
+git clone https://github.com/CUBeis/VQA-System.git && cd VQA-System
+pip install -r requirements-serve.txt        # serving only — no torch needed
+cp .env.example .env                          # add your free NVIDIA_API_KEY
+uvicorn api.main:app --reload --port 8000    # UI at http://localhost:8000
+```
+
+Get a free NIM key at [build.nvidia.com](https://build.nvidia.com) (Developer
+Program, no card). For training the baseline, use `requirements-train.txt` and
+the [Kaggle guide](notebooks/KAGGLE_SETUP.md). To deploy your own copy, see
+[`deploy/DEPLOY.md`](deploy/DEPLOY.md).
+
+## Tests
+
+```bash
+python -m pytest -q        # 27 tests: config, data integrity, learnability,
+                           # VLM client (mocked), chat service, API endpoints
+```
+
+The suite includes a **regression test for the original bug** (a mismatched
+image/question split must fail loudly) and an **overfit harness** proving the
+architecture can learn.
 
 ## Project structure
 
 ```
-models/       Custom CNN, Transformer, cross-attention, full VQA model
-data/          Vocab building, preprocessing, VQA v2 dataset (+ integrity guard)
+api/           FastAPI backend — stateless chat service, VLM client, baseline inference
+frontend/      Chat UI — vanilla JS, EN/AR with RTL, client-side image downscaling
+models/        From-scratch CNN, Transformer, cross-attention, full VQA model
+data/          VQA v2 pipeline with data-integrity guard
 training/      Training loop + evaluation
-api/           FastAPI backend (baseline inference + conversational VLM)
-frontend/      Web UI
-utils/         Config, tokenizer, metrics
 notebooks/     Kaggle training/benchmark script + setup guide
-tests/         Unit tests (config, data integrity, learnability)
-docs/          Engineering notes & the debugging story
+utils/         Env-driven config, tokenizer, metrics
+tests/         27 unit tests
+deploy/        Vercel serverless config + deployment guide (Docker alternative)
+docs/          The debugging story + assets
 ```
 
 ## Roadmap
 
-- [x] Phase 0 — Foundation & honest reset (portable config, honest docs)
-- [x] Phase 1 — Fix the baseline data pipeline (root-caused the 0% accuracy)
-- [x] Phase 2 — Trained & benchmarked on Kaggle (34.0% top-1 / 72.0% top-5)
-- [x] Phase 3 — Conversational VLM backend (NVIDIA NIM, multi-turn memory)
-- [x] Phase 4a — Chat frontend (multi-turn UI)
-- [x] Phase 4b — Live deployment ([vqa-chat.vercel.app](https://vqa-chat.vercel.app), serverless on Vercel)
-- [ ] Phase 5 — Evaluation harness (baseline vs VLM) + polish
+- [x] Honest reset — portable config, truthful docs
+- [x] Root-cause + fix the 0%-accuracy data pipeline
+- [x] Retrain & benchmark on Kaggle (34.0% / 72.0%)
+- [x] Conversational VLM backend with multi-turn memory
+- [x] Chat UI + live serverless deployment
+- [x] Full Arabic support (RTL UI + Arabic answers)
+- [ ] Evaluation harness: baseline vs VLM on a shared split (LLM-as-judge)
+- [ ] Pretrained-backbone baseline variant for a higher honest ceiling
 
 ## License
 
