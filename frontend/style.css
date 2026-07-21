@@ -17,9 +17,10 @@
     --scan:      #6BD3C6;   /* looking / scan */
     --danger:    #F2607A;
 
-    --font-display: "Space Grotesk", system-ui, sans-serif;
-    --font-body:    "Inter", system-ui, sans-serif;
-    --font-mono:    "IBM Plex Mono", ui-monospace, monospace;
+    /* Arabic glyphs fall through to IBM Plex Sans Arabic in every stack. */
+    --font-display: "Space Grotesk", "IBM Plex Sans Arabic", system-ui, sans-serif;
+    --font-body:    "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif;
+    --font-mono:    "IBM Plex Mono", "IBM Plex Sans Arabic", ui-monospace, monospace;
 
     --r-sm: 6px;
     --r-md: 12px;
@@ -84,6 +85,22 @@ body {
     text-transform: uppercase;
     color: var(--ink-faint);
 }
+
+.topbar__right { display: flex; align-items: center; gap: 16px; }
+
+.lang-toggle {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 1;
+    color: var(--ink-dim);
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    padding: 6px 10px;
+    cursor: pointer;
+    transition: color 0.15s, border-color 0.15s;
+}
+.lang-toggle:hover { color: var(--accent); border-color: var(--accent); }
 
 .status { display: flex; align-items: center; gap: 8px; }
 .status__dot {
@@ -281,8 +298,8 @@ body {
     max-width: 100%;
     color: var(--ink-dim);
     font-size: 14px;
-    border-left: 2px solid var(--line);
-    padding-left: 14px;
+    border-inline-start: 2px solid var(--line);   /* flips with RTL */
+    padding-inline-start: 14px;
 }
 
 .msg--user {

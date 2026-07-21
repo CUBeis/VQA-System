@@ -39,9 +39,71 @@ const state = {
     busy: false,
 };
 
+/* ------------------------------------------------------------------- i18n */
+const STR = {
+    en: {
+        tagline: "vision · language",
+        empty_lead: "Show me an image.",
+        empty_hint: "Drop it here or click to browse · JPG · PNG · WebP",
+        intro: "Put an image on the stage, then ask anything about it — colors, " +
+               "counts, what's happening, what things are. Ask follow-ups; I keep " +
+               "the picture in mind.",
+        no_image: "— no image —",
+        replace: "replace",
+        placeholder: "Ask about the image…",
+        status_ready: "ready",
+        status_loaded: "image loaded",
+        status_looking: "looking…",
+        status_error: "error",
+        status_bad_image: "could not read image",
+        err_no_key: "Chat isn't connected yet — the server has no vision-model API key set.",
+        err_network: "Can't reach the server. Is the API running?",
+        err_generic: "Something went wrong.",
+        model_label: "model",
+    },
+    ar: {
+        tagline: "رؤية · لغة",
+        empty_lead: "أرني صورة.",
+        empty_hint: "أفلت الصورة هنا أو انقر للاختيار · JPG · PNG · WebP",
+        intro: "ضع صورة على المنصة ثم اسأل عنها أي شيء — الألوان، الأعداد، " +
+               "ما يحدث، وما هي الأشياء. اطرح أسئلة متابعة؛ سأبقي الصورة في ذهني.",
+        no_image: "— لا توجد صورة —",
+        replace: "استبدال",
+        placeholder: "اسأل عن الصورة…",
+        status_ready: "جاهز",
+        status_loaded: "تم تحميل الصورة",
+        status_looking: "يفحص…",
+        status_error: "خطأ",
+        status_bad_image: "تعذّرت قراءة الصورة",
+        err_no_key: "المحادثة غير متصلة بعد — لم يُضبط مفتاح نموذج الرؤية على الخادم.",
+        err_network: "تعذّر الوصول إلى الخادم. هل الواجهة تعمل؟",
+        err_generic: "حدث خطأ ما.",
+        model_label: "النموذج",
+    },
+};
+
+let lang = localStorage.getItem("vqa_lang") || "en";
+const L = (k) => (STR[lang] && STR[lang][k]) || STR.en[k];
+let lastStatus = { key: "status_ready", kind: "" };
+
+function applyLang() {
+    document.documentElement.lang = lang === "ar" ? "ar" : "en";
+    document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+    document.querySelector(".brand__sub").textContent = L("tagline");
+    el("emptyLead").textContent = L("empty_lead");
+    el("emptyHint").textContent = L("empty_hint");
+    el("introMsg").textContent = L("intro");
+    if (!state.imageDataUrl) roName.textContent = L("no_image");
+    resetBtn.textContent = L("replace");
+    input.placeholder = L("placeholder");
+    el("langToggle").textContent = lang === "ar" ? "EN" : "ع";
+    setStatus(lastStatus.key, lastStatus.kind);
+}
+
 /* ----------------------------------------------------------------- status */
-function setStatus(text, kind) {
-    statusText.textContent = text;
+function setStatus(key, kind) {
+    lastStatus = { key, kind };
+    statusText.textContent = L(key);
     statusDot.className = "status__dot" + (kind ? ` status__dot--${kind}` : "");
 }
 
@@ -89,11 +151,11 @@ function loadImage(file) {
         input.disabled = false;
         input.focus();
         updateSendState();
-        setStatus("image loaded", "live");
+        setStatus("status_loaded", "live");
     };
     img.onerror = () => {
         URL.revokeObjectURL(url);
-        setStatus("could not read image", "error");
+        setStatus("status_bad_image", "error");
     };
     img.src = url;
 }
@@ -130,7 +192,7 @@ resetBtn.addEventListener("click", (e) => { e.stopPropagation(); fileInput.click
 function addUserMessage(text) {
     const div = document.createElement("div");
     div.className = "msg msg--user";
-    div.innerHTML = `<p></p>`;
+    div.innerHTML = `<p dir="auto"></p>`;
     div.querySelector("p").textContent = text;
     log.appendChild(div);
     scrollDown();
@@ -149,7 +211,7 @@ function addBotMessage() {
 
 function fillBotMessage(node, text, meta, isError) {
     const body = node.querySelector(".msg__body");
-    body.innerHTML = `<p></p>`;
+    body.innerHTML = `<p dir="auto"></p>`;
     body.querySelector("p").textContent = text;
     if (meta) {
         const m = document.createElement("span");
@@ -173,7 +235,7 @@ async function send(question) {
     updateSendState();
     input.disabled = true;
     scan.hidden = false;                       // the model is "looking"
-    setStatus("looking…", "busy");
+    setStatus("status_looking", "busy");
 
     addUserMessage(question);
     const botNode = addBotMessage();
@@ -195,11 +257,11 @@ async function send(question) {
         // Only a successful exchange enters the history the next turn re-sends.
         state.history.push({ role: "user", text: question });
         state.history.push({ role: "assistant", text: data.answer });
-        fillBotMessage(botNode, data.answer, data.model ? `model · ${data.model}` : "");
-        setStatus("ready", "live");
+        fillBotMessage(botNode, data.answer, data.model ? `${L("model_label")} · ${data.model}` : "");
+        setStatus("status_ready", "live");
     } catch (err) {
         fillBotMessage(botNode, humanError(err.message), null, true);
-        setStatus("error", "error");
+        setStatus("status_error", "error");
     } finally {
         scan.hidden = true;
         state.busy = false;
@@ -210,11 +272,9 @@ async function send(question) {
 }
 
 function humanError(msg) {
-    if (/no api key|not configured|unavailable/i.test(msg))
-        return "Chat isn't connected yet — the server has no vision-model API key set.";
-    if (/failed to fetch|networkerror/i.test(msg))
-        return "Can't reach the server. Is the API running?";
-    return msg || "Something went wrong.";
+    if (/no api key|not configured|unavailable/i.test(msg)) return L("err_no_key");
+    if (/failed to fetch|networkerror/i.test(msg)) return L("err_network");
+    return msg || L("err_generic");
 }
 
 /* ----------------------------------------------------------------- input */
@@ -238,4 +298,10 @@ composer.addEventListener("submit", (e) => {
     send(q);
 });
 
-setStatus("ready");
+el("langToggle").addEventListener("click", () => {
+    lang = lang === "ar" ? "en" : "ar";
+    localStorage.setItem("vqa_lang", lang);
+    applyLang();
+});
+
+applyLang();

@@ -7,7 +7,7 @@
     <title>VQA · a vision-language conversation</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -17,9 +17,13 @@
             <span class="brand__name">VQA</span>
             <span class="brand__sub">vision · language</span>
         </div>
-        <div class="status" id="status" title="Model in use">
-            <span class="status__dot" id="statusDot" aria-hidden="true"></span>
-            <span class="status__text" id="statusText">ready</span>
+        <div class="topbar__right">
+            <div class="status" id="status" title="Model in use">
+                <span class="status__dot" id="statusDot" aria-hidden="true"></span>
+                <span class="status__text" id="statusText">ready</span>
+            </div>
+            <button class="lang-toggle" id="langToggle" type="button"
+                    aria-label="Switch language">ع</button>
         </div>
     </header>
 
@@ -35,8 +39,8 @@
 
                 <div class="empty" id="emptyState">
                     <div class="empty__cross" aria-hidden="true">+</div>
-                    <p class="empty__lead">Show me an image.</p>
-                    <p class="empty__hint">Drop it here or click to browse · JPG · PNG · WebP</p>
+                    <p class="empty__lead" id="emptyLead">Show me an image.</p>
+                    <p class="empty__hint" id="emptyHint">Drop it here or click to browse · JPG · PNG · WebP</p>
                 </div>
 
                 <img class="frame__img" id="preview" alt="Your uploaded image" hidden>
@@ -55,14 +59,14 @@
         <section class="thread" aria-label="Conversation">
             <div class="log" id="log" aria-live="polite">
                 <div class="msg msg--system">
-                    <p>Put an image on the stage, then ask anything about it —
+                    <p id="introMsg">Put an image on the stage, then ask anything about it —
                     colors, counts, what's happening, what things are.
                     Ask follow-ups; I keep the picture in mind.</p>
                 </div>
             </div>
 
             <form class="composer" id="composer" autocomplete="off">
-                <textarea id="input" class="composer__input"
+                <textarea id="input" class="composer__input" dir="auto"
                           placeholder="Ask about the image…" rows="1"
                           aria-label="Your question" disabled></textarea>
                 <button class="composer__send" id="sendBtn" type="submit"
