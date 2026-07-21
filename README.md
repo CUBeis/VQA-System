@@ -5,8 +5,8 @@ baseline** (custom CNN + Transformer + cross-attention, trained on VQA v2) with 
 **conversational Vision-Language layer** that answers open-ended, multi-turn
 questions about an uploaded image.
 
-> **Status:** 🚧 Actively being rebuilt from an academic prototype into a
-> production-style demo. See the roadmap below and the honest engineering story in
+> **🔴 Live demo: [vqa-chat.vercel.app](https://vqa-chat.vercel.app)** — upload an
+> image and chat about it. Read the honest engineering story in
 > [`docs/DEBUGGING_STORY.md`](docs/DEBUGGING_STORY.md).
 
 ---
@@ -36,7 +36,8 @@ an image, with optional live side-by-side against the Track A baseline.
 ## Tech stack
 
 PyTorch · FastAPI · NVIDIA NIM (OpenAI-compatible VLM API) · vanilla JS frontend ·
-trained on Kaggle (free GPU) · deployed on Hugging Face Spaces (free).
+trained on Kaggle (free GPU) · deployed serverless on Vercel (free) with a
+stateless chat API (the browser holds the conversation).
 
 ## Results
 
@@ -97,7 +98,7 @@ docs/          Engineering notes & the debugging story
 - [x] Phase 2 — Trained & benchmarked on Kaggle (34.0% top-1 / 72.0% top-5)
 - [x] Phase 3 — Conversational VLM backend (NVIDIA NIM, multi-turn memory)
 - [x] Phase 4a — Chat frontend (multi-turn UI)
-- [ ] Phase 4b — Live deployment
+- [x] Phase 4b — Live deployment ([vqa-chat.vercel.app](https://vqa-chat.vercel.app), serverless on Vercel)
 - [ ] Phase 5 — Evaluation harness (baseline vs VLM) + polish
 
 ## Credits
