@@ -21,6 +21,10 @@ env/
 # Local secrets
 .env
 
+# Staged deployment bundles
+build/
+.vercel/
+
 # IDE settings
 .vscode/
 .idea/
